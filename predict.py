@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Standalone CLI Predictor for Aerial Change Detection.
 
 Allows running inference on arbitrary satellite image pairs without launching
@@ -25,26 +24,15 @@ except ImportError:
     HAS_SCIPY = False
 
 from src.model import SiameseUNet
+from src import checkpoints
 
 BASE_DIR = Path(__file__).resolve().parent
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 def load_model(fusion: str = "diff_cat") -> SiameseUNet:
-    """Load trained checkpoint for the specified fusion mode."""
-    candidates = [
-        BASE_DIR / f"models/best_{'diffcat' if fusion == 'diff_cat' else 'concat'}_model.pt",
-        BASE_DIR / (f"outputs/run_20261012_141834/best_model_inference.pt" if fusion == "diff_cat"
-                    else "outputs/run_20261011_073203/best_model.pt"),
-    ]
-    model_path = next((p for p in candidates if p.exists()), None)
-    if not model_path:
-        raise FileNotFoundError(f"Could not find checkpoint for fusion={fusion}")
-
-    ck = torch.load(model_path, map_location=DEVICE, weights_only=False)
-    model = SiameseUNet(in_ch=3, base=32, fusion=fusion).to(DEVICE).eval()
-    model.load_state_dict(ck["model"])
-    return model
+    """Load the trained checkpoint for `fusion` (models/ first, then the best run)."""
+    return checkpoints.load_model(fusion, DEVICE)
 
 
 def tta_forward(model: SiameseUNet, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -60,11 +48,11 @@ def postprocess_mask(mask: np.ndarray, min_size: int = 25) -> np.ndarray:
     """Apply morphological opening/closing and filter micro-noise components."""
     if not HAS_SCIPY:
         return mask
-    # 1. Opening: remove isolated pixel noise
+
     opened = binary_opening(mask > 0, structure=np.ones((3, 3)))
-    # 2. Closing: fill small holes in detected roofs
+
     closed = binary_closing(opened, structure=np.ones((3, 3)))
-    # 3. Filter components smaller than min_size
+
     labeled, num_features = label(closed)
     cleaned = np.zeros_like(mask, dtype=bool)
     for i in range(1, num_features + 1):
@@ -110,7 +98,8 @@ def predict_pair(img_a: Image.Image, img_b: Image.Image,
             tiles_b.append(torch.from_numpy(tb).permute(2, 0, 1).unsqueeze(0))
             slices.append((y, y_end, x, x_end, th, tw))
 
-    batch_size = 16
+
+    batch_size = 32 if DEVICE.type == "cuda" else 4
     n_tiles = len(tiles_a)
     with torch.no_grad():
         for i in range(0, n_tiles, batch_size):
@@ -199,13 +188,13 @@ def main():
     )
     elapsed = time.time() - t0
 
-    # Save output mask
+
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(mask).save(out_path)
     print(f"  [+] Saved change mask to: {out_path}")
 
-    # Save overlay if requested
+
     if args.overlay:
         ov_path = Path(args.overlay)
         ov_path.parent.mkdir(parents=True, exist_ok=True)
@@ -213,11 +202,11 @@ def main():
         overlay_img.save(ov_path)
         print(f"  [+] Saved visual overlay to: {ov_path}")
 
-    # Compute statistics
+
     change_pixels = int((mask > 0).sum())
     total_pixels = mask.size
     change_pct = (change_pixels / total_pixels) * 100
-    est_area_m2 = change_pixels * 0.25  # LEVIR-CD+ 0.5m GSD
+    est_area_m2 = change_pixels * 0.25
 
     print("\n" + "=" * 50)
     print("         INFERENCE SUMMARY")

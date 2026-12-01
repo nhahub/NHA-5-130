@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Interactive Web Application for Aerial Image Change Detection.
 
 DEPI Graduation Project - AI Track
@@ -15,7 +14,6 @@ import base64
 import io
 import json
 import mimetypes
-import os
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -27,7 +25,6 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 from PIL import Image
 import torch
-import torch.nn.functional as F
 
 try:
     from scipy.ndimage import binary_opening, binary_closing, label
@@ -35,16 +32,17 @@ try:
 except ImportError:
     HAS_SCIPY = False
 
-# Project directory
+
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
 
 from src.model import SiameseUNet
+from src import checkpoints
 
 PORT = 5000
 HOST = "0.0.0.0"
 
-# Global device and models cache
+
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 DEVICE_NAME = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU Mode"
 MODELS: Dict[str, SiameseUNet] = {}
@@ -59,44 +57,15 @@ TEAM_MEMBERS = [
 
 
 def load_cached_models():
-    """Load trained models into memory."""
-    global MODELS
+    """Load trained models into memory (missing weights are reported, not fatal)."""
     print(f"[*] Initializing models on {DEVICE} ({DEVICE_NAME})...")
 
-    # 1. Baseline Concat Model
-    m1_candidates = [
-        BASE_DIR / "models/best_concat_model.pt",
-        BASE_DIR / "outputs/run_20261011_073203/best_model.pt",
-    ]
-    for p in m1_candidates:
-        if p.exists():
-            try:
-                ck1 = torch.load(p, map_location=DEVICE, weights_only=False)
-                m1 = SiameseUNet(in_ch=3, base=32, fusion="concat").to(DEVICE).eval()
-                m1.load_state_dict(ck1["model"])
-                MODELS["concat"] = m1
-                print(f"  [+] Loaded Baseline Concat Model from {p}")
-                break
-            except Exception as e:
-                print(f"  [!] Failed to load model 1 from {p}: {e}")
-
-    # 2. Diff-Cat Model
-    m2_candidates = [
-        BASE_DIR / "models/best_diffcat_model.pt",
-        BASE_DIR / "outputs/run_20261012_141834/best_model_inference.pt",
-        BASE_DIR / "outputs/run_20261012_141834/best_model.pt",
-    ]
-    for p in m2_candidates:
-        if p.exists():
-            try:
-                ck2 = torch.load(p, map_location=DEVICE, weights_only=False)
-                m2 = SiameseUNet(in_ch=3, base=32, fusion="diff_cat").to(DEVICE).eval()
-                m2.load_state_dict(ck2["model"])
-                MODELS["diff_cat"] = m2
-                print(f"  [+] Loaded Diff-Enhanced U-Net (Diff-Cat) from {p}")
-                break
-            except Exception as e:
-                print(f"  [!] Failed to load model 2 from {p}: {e}")
+    for fusion, model_name in (("concat", "Baseline Concat"), ("diff_cat", "Diff-Cat")):
+        try:
+            MODELS[fusion] = checkpoints.load_model(fusion, DEVICE)
+            print(f"  [+] Loaded {model_name} model from {getattr(MODELS[fusion], 'loaded_from', 'models/')}")
+        except Exception as e:
+            print(f"  [!] {model_name} model not loaded: {e}")
 
 
 def init_dataset_samples():
@@ -200,7 +169,8 @@ def predict_pair(
             tiles_b.append(t_b)
             slices.append((y1, y2, x1, x2, th, tw))
 
-    batch_size = 32
+
+    batch_size = 32 if DEVICE.type == "cuda" else 4
     n_tiles = len(tiles_a)
     with torch.inference_mode():
         for i in range(0, n_tiles, batch_size):
@@ -219,12 +189,20 @@ def predict_pair(
                 elif m1:
                     p = tta_forward(m1, b_a, b_b) if use_tta else torch.sigmoid(m1(b_a, b_b))
                 else:
-                    raise RuntimeError("No model weights loaded in memory.")
-            elif model_name == "diff_cat":
-                m = MODELS.get("diff_cat")
-                p = tta_forward(m, b_a, b_b) if use_tta else torch.sigmoid(m(b_a, b_b))
+                    raise RuntimeError(
+                        "No model weights loaded. Put best_concat_model.pt and "
+                        "best_diffcat_model.pt in models/ (or train them with "
+                        "train.py) and restart the server."
+                    )
             else:
-                m = MODELS.get("concat")
+                wanted = "diff_cat" if model_name == "diff_cat" else "concat"
+                m = MODELS.get(wanted)
+                if m is None:
+                    raise RuntimeError(
+                        f"Model '{wanted}' is not loaded. Put "
+                        f"{checkpoints.model_filename(wanted)} in models/ "
+                        "(or train one with train.py) and restart the server."
+                    )
                 p = tta_forward(m, b_a, b_b) if use_tta else torch.sigmoid(m(b_a, b_b))
 
             p_np = p.squeeze(1).cpu().numpy()
@@ -266,11 +244,23 @@ def make_error_map(gt_mask: np.ndarray, pred_mask: np.ndarray) -> Image.Image:
     fn = gt_pos & (~pred_pos)
     tn = (~gt_pos) & (~pred_pos)
 
-    err[tn] = [18, 24, 38]     # Navy dark
-    err[tp] = [0, 230, 118]    # Neon Green
-    err[fp] = [255, 23, 68]    # Crimson Red
-    err[fn] = [41, 121, 255]   # Electric Blue
+    err[tn] = [18, 24, 38]
+    err[tp] = [0, 230, 118]
+    err[fp] = [255, 23, 68]
+    err[fn] = [41, 121, 255]
     return Image.fromarray(err)
+
+
+def resolve_inside(base: Path, relative: str) -> Optional[Path]:
+    """Resolve `relative` under `base`; None if it escapes `base` or does not exist."""
+    if not relative:
+        return None
+    try:
+        target = (base / relative).resolve()
+        target.relative_to(base.resolve())
+    except (OSError, ValueError):
+        return None
+    return target if target.is_file() else None
 
 
 def pil_to_base64_png(img: Image.Image) -> str:
@@ -320,13 +310,13 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = parse_qs(parsed.query)
 
-        # 1. Favicon (204 No Content)
+
         if path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
             return
 
-        # 2. Main Page (Index)
+
         elif path == "/" or path == "/index.html":
             html_file = BASE_DIR / "static/index.html"
             if html_file.exists():
@@ -344,19 +334,18 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
                 self.send_error(500, "static/index.html not found")
                 return
 
-        # 3. Static Assets (CSS, JS)
+
         elif path.startswith("/static/"):
-            rel_file = path.replace("/static/", "")
-            static_file = BASE_DIR / "static" / rel_file
-            if static_file.exists() and static_file.is_file():
+            rel_file = path[len("/static/"):]
+            static_file = resolve_inside(BASE_DIR / "static", rel_file)
+            if static_file is not None:
                 mime, _ = mimetypes.guess_type(str(static_file))
                 self.serve_file(static_file, mime or "application/octet-stream")
                 return
-            else:
-                self.send_error(404, f"Static asset '{rel_file}' not found")
-                return
+            self.send_error(404, f"Static asset '{rel_file}' not found")
+            return
 
-        # 4. API: Status
+
         elif path == "/api/status":
             self.send_json({
                 "status": "ready",
@@ -368,7 +357,7 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
             })
             return
 
-        # 5. API: Samples List
+
         elif path == "/api/samples":
             sample_list = []
             for s in SAMPLES_CACHE:
@@ -376,7 +365,7 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
             self.send_json({"samples": sample_list})
             return
 
-        # 6. API: Sample Image
+
         elif path == "/api/sample":
             stem = query.get("id", [None])[0]
             img_type = query.get("type", ["a"])[0]
@@ -390,7 +379,7 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
             img_path = sample.get(path_key)
             if not img_path or not Path(img_path).exists():
                 if img_type == "mask":
-                    # Return 1×1 blank transparent PNG
+
                     blank = bytes([
                         0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D,
                         0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
@@ -411,29 +400,30 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
             self.serve_file(Path(img_path), "image/png")
             return
 
-        # 7. Documentation Downloads
+
         elif path.startswith("/docs/"):
-            filename = path.replace("/docs/", "")
-            doc_file = BASE_DIR / "documentation" / filename
-            if doc_file.exists() and doc_file.is_file():
+            filename = path[len("/docs/"):]
+
+
+            doc_file = (resolve_inside(BASE_DIR / "documentation", filename)
+                        or resolve_inside(BASE_DIR, filename))
+            if doc_file is not None:
                 mime, _ = mimetypes.guess_type(str(doc_file))
                 self.serve_file(doc_file, mime or "application/octet-stream")
                 return
-            else:
-                self.send_error(404, f"Document '{filename}' not found")
-                return
+            self.send_error(404, f"Document '{filename}' not found")
+            return
 
-        # 8. Documentation Figures
+
         elif path.startswith("/figures/"):
-            filename = path.replace("/figures/", "")
-            fig_file = BASE_DIR / "documentation/figures" / filename
-            if fig_file.exists() and fig_file.is_file():
+            filename = path[len("/figures/"):]
+            fig_file = resolve_inside(BASE_DIR / "documentation" / "figures", filename)
+            if fig_file is not None:
                 mime, _ = mimetypes.guess_type(str(fig_file))
                 self.serve_file(fig_file, mime or "image/png")
                 return
-            else:
-                self.send_error(404, f"Figure '{filename}' not found")
-                return
+            self.send_error(404, f"Figure '{filename}' not found")
+            return
 
         self.send_error(404, "Not Found")
 
@@ -477,7 +467,7 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
                     img_a = Image.open(io.BytesIO(base64.b64decode(raw_a)))
                     img_b = Image.open(io.BytesIO(base64.b64decode(raw_b)))
 
-                # Run inference
+
                 prob_map, pred_mask = predict_pair(
                     img_a, img_b,
                     model_name=model_name,
@@ -488,7 +478,7 @@ class ChangeDetectionHandler(BaseHTTPRequestHandler):
                 t1 = time.time()
                 elapsed_ms = int((t1 - t0) * 1000)
 
-                # Visual outputs
+
                 overlay_img = make_overlay(img_b, pred_mask)
                 mask_pil = Image.fromarray(pred_mask)
 
@@ -597,6 +587,12 @@ def main():
 
     load_cached_models()
     init_dataset_samples()
+
+    if not MODELS:
+        print("\n[!] No trained weights were found, so /api/predict will return an error.")
+        print("    Put the checkpoints in models/ (best_concat_model.pt, best_diffcat_model.pt)")
+        print("    or train them with:  python train.py --fusion concat   /   --fusion diff_cat")
+        print("    See models/README.md. The rest of the studio (sample browser, docs) still works.\n")
 
     server = ThreadingHTTPServer((HOST, PORT), ChangeDetectionHandler)
     print(f"\n[+] Web Application successfully running at: http://localhost:{PORT}")

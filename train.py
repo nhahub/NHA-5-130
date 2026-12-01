@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Step 2 -- train the Siamese U-Net.
 
 Run:  python train.py [--epochs 60 --batch-size 16 --lr 1e-3 --image-size 256]
@@ -41,7 +40,6 @@ from src.metrics import ConfusionMeter
 from src.model import SiameseUNet, count_parameters
 
 
-# ---------------------------------------------------------------------------
 def set_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -74,7 +72,7 @@ def make_run_dir() -> Path:
     stamp = time.strftime("%Y%m%d_%H%M%S")
     run_dir = config.OUTPUT_DIR / f"run_{stamp}"
     n = 1
-    while run_dir.exists():  # extra safety within the same second
+    while run_dir.exists():
         run_dir = config.OUTPUT_DIR / f"run_{stamp}_{n}"
         n += 1
     run_dir.mkdir(parents=True)
@@ -98,7 +96,6 @@ class Logger:
         self.file.flush()
 
 
-# ---------------------------------------------------------------------------
 def run_epoch(model, loader, criterion, optimizer, device, scaler,
               threshold, amp, grad_clip) -> tuple[float, dict]:
     model.train()
@@ -151,7 +148,7 @@ def evaluate_epoch(model, loader, criterion, device, threshold, amp) -> tuple[fl
             logits = model(a, b)
             loss = criterion(logits, y)
         losses.append(loss.item())
-        # ConfusionMeter applies sigmoid internally -> pass RAW logits.
+
         metas = batch["meta"]
         for j in range(logits.shape[0]):
             vh = int(metas["valid_h"][j])
@@ -187,7 +184,6 @@ def plot_curves(history: list[dict], out_path: Path) -> None:
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------
 def main() -> None:
     args = parse_args()
     config.ensure_dirs()
@@ -204,7 +200,7 @@ def main() -> None:
     print(f"Mixed precision : {amp}")
     print(f"Run folder      : {run_dir}")
 
-    # ---- data ----
+
     root = download_dataset()
     samples, notes = build_samples(root)
     train_s = samples_for_split(samples, "train")
@@ -216,7 +212,7 @@ def main() -> None:
         print(f"  note: {n}")
 
     train_ds = TrainChangeDataset(train_s, image_size=args.image_size, augment=True)
-    val_ds = EvalTileDataset(val_s, image_size=args.image_size)  # deterministic tiles
+    val_ds = EvalTileDataset(val_s, image_size=args.image_size)
     train_dl = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
                           num_workers=args.num_workers, pin_memory=True,
                           persistent_workers=args.num_workers > 0,
@@ -236,7 +232,7 @@ def main() -> None:
                         fusion=fusion).to(device)
     print(f"Model           : SiameseUNet (base={args.base_channels}, fusion={fusion}), "
           f"{count_parameters(model) / 1e6:.2f} M parameters")
-    # auto pos_weight from the train split: neg/pos pixel ratio (capped)
+
     pos_weight = None
     if config.USE_AUTO_POS_WEIGHT:
         frac = change_ratio_stats(train_s, max_n=config.MAX_MASKS_FOR_STATS)["changed_frac_mean"]
@@ -266,7 +262,7 @@ def main() -> None:
         ck_iou = ck.get('val_iou', float('nan'))
         print(f"Resumed weights : {args.resume} (checkpoint epoch {ck_epoch}, "
               f"val IoU {ck_iou:.4f})")
-        # Restore optimizer / scheduler / scaler if available in checkpoint
+
         if "optimizer" in ck:
             try:
                 optimizer.load_state_dict(ck["optimizer"])
@@ -289,7 +285,7 @@ def main() -> None:
             best_iou = ck["best_iou"]
             print(f"  ✓ Previous best IoU: {best_iou:.4f}")
 
-    # ---- save run config ----
+
     run_cfg = config.as_dict()
     run_cfg.update(vars(args))
     run_cfg["device"] = str(device)
@@ -302,7 +298,7 @@ def main() -> None:
     (run_dir / "config.json").write_text(json.dumps(run_cfg, indent=2),
                                          encoding="utf-8")
 
-    # ---- training loop ----
+
     history: list[dict] = []
 
     for epoch in range(1, args.epochs + 1):

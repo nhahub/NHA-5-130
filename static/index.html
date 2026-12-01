@@ -86,25 +86,25 @@
           <div class="control-group">
             <label class="control-label">Model Architecture</label>
             <div class="radio-card-group">
-              <div class="radio-card selected" onclick="selectModel('ensemble', this)">
-                <input type="radio" name="model" value="ensemble" checked>
+              <div class="radio-card" onclick="selectModel('ensemble', this)">
+                <input type="radio" name="model" value="ensemble">
                 <div>
-                  <div style="font-weight: 600; font-size: 0.85rem;">SOTA Ensemble <span class="badge-sota">RECOMMENDED</span></div>
-                  <div style="font-size: 0.7rem; color: var(--text-muted);">Concat (0.45) + Diff-Cat (0.55) | F1: 0.785</div>
+                  <div style="font-weight: 600; font-size: 0.85rem;">Dual Ensemble</div>
+                  <div style="font-size: 0.7rem; color: var(--text-muted);">Concat (0.45) + Diff-Cat (0.55) | IoU 0.471 at thr 0.50</div>
                 </div>
               </div>
-              <div class="radio-card" onclick="selectModel('diff_cat', this)">
-                <input type="radio" name="model" value="diff_cat">
+              <div class="radio-card selected" onclick="selectModel('diff_cat', this)">
+                <input type="radio" name="model" value="diff_cat" checked>
                 <div>
-                  <div style="font-weight: 600; font-size: 0.85rem;">Diff-Enhanced U-Net</div>
-                  <div style="font-size: 0.7rem; color: var(--text-muted);">diff_cat fusion + pos_weight=10 | IoU: 0.647</div>
+                  <div style="font-weight: 600; font-size: 0.85rem;">Diff-Cat U-Net <span class="badge-sota">RECOMMENDED</span></div>
+                  <div style="font-size: 0.7rem; color: var(--text-muted);">diff_cat fusion + pos_weight=10 | IoU 0.509 at thr 0.75</div>
                 </div>
               </div>
               <div class="radio-card" onclick="selectModel('concat', this)">
                 <input type="radio" name="model" value="concat">
                 <div>
                   <div style="font-weight: 600; font-size: 0.85rem;">Baseline Siamese U-Net</div>
-                  <div style="font-size: 0.7rem; color: var(--text-muted);">standard channel concatenation | IoU: 0.605</div>
+                  <div style="font-size: 0.7rem; color: var(--text-muted);">standard channel concatenation | IoU 0.397 at thr 0.50</div>
                 </div>
               </div>
             </div>
@@ -113,10 +113,10 @@
           <div class="control-group">
             <div class="control-label">
               <span>Decision Threshold</span>
-              <span id="threshold-val" class="slider-val">0.50</span>
+              <span id="threshold-val" class="slider-val">0.75</span>
             </div>
             <div class="slider-container">
-              <input type="range" id="threshold-slider" min="0.10" max="0.90" step="0.05" value="0.50" oninput="onThresholdChange(this.value)">
+              <input type="range" id="threshold-slider" min="0.10" max="0.90" step="0.05" value="0.75" oninput="onThresholdChange(this.value)">
             </div>
           </div>
 
@@ -299,7 +299,7 @@
       <div class="card" style="margin-bottom: 1.5rem;">
         <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 0.75rem; color: #fff;">📊 Experimental Benchmarks on LEVIR-CD+ Test Split</h2>
         <p style="color: var(--text-muted); font-size: 0.875rem; line-height: 1.6;">
-          Quantitative evaluation on 128 benchmark scenes (1024×1024 resolution) comparing our architectural innovations against classical Siamese baselines.
+          Quantitative evaluation on the 348 official test scenes (1024×1024 resolution, no test-time augmentation), comparing the Diff-Cat fusion and the ensemble against the channel-concatenation baseline.
         </p>
 
         <table class="data-table">
@@ -318,29 +318,38 @@
             <tr>
               <td><strong>Siamese U-Net Baseline</strong></td>
               <td>Channel Concat</td>
-              <td>BCE + Dice (equal)</td>
-              <td>0.793</td>
-              <td>0.720</td>
-              <td>0.605</td>
-              <td>0.754</td>
+              <td>BCE + Dice</td>
+              <td>0.435</td>
+              <td>0.821</td>
+              <td>0.397</td>
+              <td>0.569</td>
             </tr>
             <tr>
-              <td><strong>Diff-Enhanced U-Net</strong></td>
-              <td>Difference + Concat</td>
+              <td><strong>Diff-Cat U-Net (thr 0.50)</strong></td>
+              <td>Diff-Cat [A, B, &#124;A-B&#124;]</td>
               <td>Weighted BCE (w=10) + Dice</td>
-              <td>0.824</td>
-              <td>0.749</td>
-              <td>0.647</td>
-              <td>0.785</td>
+              <td>0.515</td>
+              <td>0.831</td>
+              <td>0.466</td>
+              <td>0.636</td>
+            </tr>
+            <tr>
+              <td><strong>Dual Ensemble (thr 0.50)</strong></td>
+              <td>0.45 Concat + 0.55 Diff-Cat</td>
+              <td>n/a</td>
+              <td>0.522</td>
+              <td>0.828</td>
+              <td>0.471</td>
+              <td>0.640</td>
             </tr>
             <tr style="background: rgba(0, 229, 255, 0.08); font-weight: 700;">
-              <td><span style="color: var(--accent);">★ SOTA Dual Ensemble</span></td>
-              <td>Ensemble Weighted Voting</td>
-              <td>Hybrid SOTA Objective</td>
-              <td style="color: var(--accent);">0.841</td>
-              <td style="color: var(--accent);">0.765</td>
-              <td style="color: var(--accent);">0.669</td>
-              <td style="color: var(--accent);">0.801</td>
+              <td><strong>Diff-Cat U-Net (thr 0.75, chosen on validation)</strong></td>
+              <td>Diff-Cat [A, B, &#124;A-B&#124;]</td>
+              <td>Weighted BCE (w=10) + Dice</td>
+              <td style="color: var(--accent);">0.613</td>
+              <td style="color: var(--accent);">0.749</td>
+              <td style="color: var(--accent);">0.509</td>
+              <td style="color: var(--accent);">0.674</td>
             </tr>
           </tbody>
         </table>
@@ -372,7 +381,7 @@
               <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Graduation Defense Presentation</h3>
               <span style="background: var(--accent); color: #0A0F1D; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">KEYNOTE</span>
             </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">15-slide master slide deck formatted for graduation defense committee with all figures, equations, metrics, and architecture diagrams.</p>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">16-slide master slide deck for the defense committee: figures, equations, metrics, architecture diagrams and Arabic speaker notes on every slide.</p>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <a href="/docs/Graduation_Project_Final_Defense.pptx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: var(--accent); color: #0A0F1D; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 700; text-decoration: none;">
                 📥 Download PowerPoint (.pptx)
@@ -385,66 +394,66 @@
 
           <div style="background: #0A0F1D; border: 1px solid var(--card-border); border-radius: 10px; padding: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Master Graduation Report</h3>
-              <span style="background: var(--accent); color: #0A0F1D; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">REPORT</span>
+              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 1: Planning &amp; Management</h3>
+              <span style="background: var(--accent); color: #0A0F1D; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">PHASE 1</span>
             </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Comprehensive thesis covering pipeline architecture, loss formulation, experimental setup, and societal impact.</p>
-            <a href="/docs/Graduation_Project_Master_Report.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.3); color: var(--accent); padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Project overview, objectives and scope, deliverables schedule, WBS timeline, risk register and team governance.</p>
+            <a href="/docs/01_Project_Planning_and_Management.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.3); color: var(--accent); padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
               📥 Download Word Report (.docx)
             </a>
           </div>
 
           <div style="background: #0A0F1D; border: 1px solid var(--card-border); border-radius: 10px; padding: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 1: Project Plan & Scope</h3>
-              <span style="background: #7C4DFF; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">PHASE 1</span>
-            </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Requirements specification, timeline milestones, and data acquisition protocols.</p>
-            <a href="/docs/Phase_01_Project_Plan_and_Scope.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
-              📥 Download Document (.docx)
-            </a>
-          </div>
-
-          <div style="background: #0A0F1D; border: 1px solid var(--card-border); border-radius: 10px; padding: 1.25rem;">
-            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 2: Data Pipeline & EDA</h3>
+              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 2: Literature Review</h3>
               <span style="background: #7C4DFF; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">PHASE 2</span>
             </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">LEVIR-CD+ dataset distribution, 512×512 tiling strategy, and augmentation design.</p>
-            <a href="/docs/Phase_02_Data_Pipeline_and_EDA.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Problem domain, mathematical formulation, benchmark datasets, classical vs. Siamese deep learning, and class-imbalance strategies.</p>
+            <a href="/docs/02_Literature_Review.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
               📥 Download Document (.docx)
             </a>
           </div>
 
           <div style="background: #0A0F1D; border: 1px solid var(--card-border); border-radius: 10px; padding: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 3: Model Architecture</h3>
+              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 3: Requirements Gathering</h3>
               <span style="background: #7C4DFF; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">PHASE 3</span>
             </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Siamese twin weight sharing, differential fusion, and mathematical loss formulations.</p>
-            <a href="/docs/Phase_03_Model_Architecture_and_Training.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Stakeholder analysis, functional and non-functional requirements, use cases, environment constraints and acceptance criteria.</p>
+            <a href="/docs/03_Requirements_Gathering.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
               📥 Download Document (.docx)
             </a>
           </div>
 
           <div style="background: #0A0F1D; border: 1px solid var(--card-border); border-radius: 10px; padding: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 4: Evaluation & Testing</h3>
+              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 4: System Analysis &amp; Design</h3>
               <span style="background: #7C4DFF; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">PHASE 4</span>
             </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Confusion matrices, PR curves, F1-scores across building sizes, and TTA validation.</p>
-            <a href="/docs/Phase_04_Evaluation_and_Testing.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">System and data architecture, zero-leakage split design, Siamese U-Net design, loss design and web studio architecture.</p>
+            <a href="/docs/04_System_Analysis_and_Design.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
               📥 Download Document (.docx)
             </a>
           </div>
 
           <div style="background: #0A0F1D; border: 1px solid var(--card-border); border-radius: 10px; padding: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
-              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 5: Production Deployment</h3>
+              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 5: Implementation &amp; Execution</h3>
               <span style="background: #7C4DFF; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">PHASE 5</span>
             </div>
-            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Docker containerization, GPU acceleration, and web studio operations manual.</p>
-            <a href="/docs/Phase_05_Deployment_and_Optimization.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Environment setup, repository layout, execution workflow, training runs, benchmark results and defects resolved.</p>
+            <a href="/docs/05_Implementation_Source_Code_and_Execution.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
+              📥 Download Document (.docx)
+            </a>
+          </div>
+
+          <div style="background: #0A0F1D; border: 1px solid var(--card-border); border-radius: 10px; padding: 1.25rem;">
+            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
+              <h3 style="font-size: 0.95rem; font-weight: 700; color: #fff;">Phase 6: Testing &amp; Final Reports</h3>
+              <span style="background: #7C4DFF; color: #fff; font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.45rem; border-radius: 4px;">PHASE 6</span>
+            </div>
+            <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem;">Test plan and multi-level verification, threshold sensitivity, error analysis and the final deliverables list.</p>
+            <a href="/docs/06_Final_Presentation_Testing_and_Reports.docx" download style="display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(124, 77, 255, 0.1); border: 1px solid rgba(124, 77, 255, 0.3); color: #B388FF; padding: 0.45rem 0.85rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; text-decoration: none;">
               📥 Download Document (.docx)
             </a>
           </div>

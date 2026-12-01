@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Siamese U-Net for bi-temporal change detection.
 
 Architecture
@@ -17,7 +16,6 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 
 class DoubleConv(nn.Module):
@@ -47,19 +45,15 @@ class SiameseUNet(nn.Module):
         self.fusion = fusion
         c1, c2, c3, c4, c5 = base, base * 2, base * 4, base * 8, base * 16
 
-        # ---- shared (Siamese) encoder branch ----
-        self.enc1 = DoubleConv(in_ch, c1)   # 1/1
-        self.enc2 = DoubleConv(c1, c2)      # 1/2
-        self.enc3 = DoubleConv(c2, c3)      # 1/4
-        self.enc4 = DoubleConv(c3, c4)      # 1/8
-        self.pool = nn.MaxPool2d(2)
-        self.bottleneck = DoubleConv(c4, c5)  # 1/16
 
-        # ---- decoder on fused features ----
-        # Channel multiplier for fusion:
-        # "concat"   : 2 * c (A, B)
-        # "diff"     : 1 * c (|A - B|)
-        # "diff_cat" : 3 * c (A, B, |A - B|)
+        self.enc1 = DoubleConv(in_ch, c1)
+        self.enc2 = DoubleConv(c1, c2)
+        self.enc3 = DoubleConv(c2, c3)
+        self.enc4 = DoubleConv(c3, c4)
+        self.pool = nn.MaxPool2d(2)
+        self.bottleneck = DoubleConv(c4, c5)
+
+
         m = 3 if fusion == "diff_cat" else (1 if fusion == "diff" else 2)
 
         self.up4 = nn.ConvTranspose2d(c5 * m, c4, kernel_size=2, stride=2)
@@ -98,20 +92,20 @@ class SiameseUNet(nn.Module):
         e1a, e2a, e3a, e4a, ba = self.encode(xa)
         e1b, e2b, e3b, e4b, bb = self.encode(xb)
 
-        # fuse each scale by concatenation
+
         f1, f2, f3, f4, f5 = (self.fuse(e1a, e1b), self.fuse(e2a, e2b),
                               self.fuse(e3a, e3b), self.fuse(e4a, e4b),
                               self.fuse(ba, bb))
 
-        d4 = self.up4(f5)                       # 1/16 -> 1/8
+        d4 = self.up4(f5)
         d4 = self.dec4(torch.cat([d4, f4], dim=1))
-        d3 = self.up3(d4)                       # 1/8 -> 1/4
+        d3 = self.up3(d4)
         d3 = self.dec3(torch.cat([d3, f3], dim=1))
-        d2 = self.up2(d3)                       # 1/4 -> 1/2
+        d2 = self.up2(d3)
         d2 = self.dec2(torch.cat([d2, f2], dim=1))
-        d1 = self.up1(d2)                       # 1/2 -> 1/1
+        d1 = self.up1(d2)
         d1 = self.dec1(torch.cat([d1, f1], dim=1))
-        return self.head(d1)                    # raw logits (no sigmoid here)
+        return self.head(d1)
 
 
 def count_parameters(model: nn.Module) -> int:

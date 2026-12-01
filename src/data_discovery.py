@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Automatic discovery of the LEVIR-CD dataset layout.
 
 This module never assumes folder names in advance. It:
@@ -17,7 +16,6 @@ All folder heuristics can be overridden by editing `OVERRIDES` below.
 
 from __future__ import annotations
 
-import json
 import random
 import sys
 from collections import Counter
@@ -29,10 +27,7 @@ from PIL import Image
 
 from src import config
 
-# ---------------------------------------------------------------------------
-# Keyword rules (case-insensitive). Single letters are matched EXACTLY to
-# avoid false positives; longer keywords are matched as substrings.
-# ---------------------------------------------------------------------------
+
 A_KEYS_EXACT = {"a", "t1", "im1"}
 A_KEYS_SUBSTR = {"image1", "images1", "img1", "imgs1", "time1", "before", "im1"}
 B_KEYS_EXACT = {"b", "t2", "im2"}
@@ -42,8 +37,7 @@ MASK_KEYS_SUBSTR = {"groundtruth", "ground_truth", "label1", "change_mask"}
 
 IMG_EXTS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
 
-# Manual overrides -- fill these in ONLY if automatic detection fails.
-# Example: {"A": "LEVIR_CD/train/A", "B": "LEVIR_CD/train/B", "mask": "LEVIR_CD/train/label"}
+
 OVERRIDES: dict[str, str] = {}
 
 SPLIT_NAME_MAP = {
@@ -65,16 +59,12 @@ class Sample:
     a_path: Path
     b_path: Path
     mask_path: Path
-    split: str  # "train" | "val" | "test"
+    split: str
 
-
-# ---------------------------------------------------------------------------
-# Download / tree printing
-# ---------------------------------------------------------------------------
 
 def download_dataset() -> Path:
     """Download via kagglehub (no-op if already cached) and return the path."""
-    # cache location decided BEFORE kagglehub is imported (it reads the env var)
+
     import os
     os.environ.setdefault("KAGGLEHUB_CACHE", str(config.KAGGLEHUB_CACHE))
     try:
@@ -121,10 +111,6 @@ def print_tree(root: Path, max_depth: int = 4, max_names: int = 3) -> None:
             depth[s] = depth[d] + 1
 
 
-# ---------------------------------------------------------------------------
-# Classification of folders
-# ---------------------------------------------------------------------------
-
 def _classify_name(name: str) -> str | None:
     n = name.strip().lower()
     if n in A_KEYS_EXACT or any(k in n for k in A_KEYS_SUBSTR):
@@ -146,9 +132,9 @@ def classify_dirs(root: Path) -> dict[Path, str]:
         has_img = any(p.suffix.lower() in IMG_EXTS for p in d.iterdir() if p.is_file())
         if not has_img:
             continue
-        # 1) own folder name
+
         role = _classify_name(d.name)
-        # 2) fall back to the full relative path (helps with e.g. "images2")
+
         if role is None:
             rel = "/".join(p.lower() for p in d.relative_to(root).parts)
             role = _classify_name(rel)
@@ -156,10 +142,6 @@ def classify_dirs(root: Path) -> dict[Path, str]:
             roles[d] = role
     return roles
 
-
-# ---------------------------------------------------------------------------
-# Matching A / B / mask by common stem
-# ---------------------------------------------------------------------------
 
 def _stems_of(d: Path) -> dict[str, Path]:
     out = {}
@@ -202,9 +184,7 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
     for d, r in sorted(roles.items()):
         print(f"    [{r:>4}] {d}")
 
-    # group by the A-folder's parent so that e.g.  train/A, train/B, train/label
-    # are combined.  Some layouts nest mask under a sibling folder, so we also
-    # try the grandparent when a parent group is incomplete.
+
     by_parent: dict[Path, dict[str, Path]] = {}
     for d, r in roles.items():
         by_parent.setdefault(d.parent, {}).setdefault(r, d)
@@ -223,12 +203,12 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
             "image folder. Inspect the tree above and fill `OVERRIDES`."
         )
 
-    # Warn about folders that could not be attached to any group
+
     for parent, rd in by_parent.items():
         if parent not in used:
             notes.append(f"Unmatched folder group at {parent}: roles={sorted(rd)}")
 
-    # official splits?
+
     official: dict[str, list[tuple[Path, dict[str, Path]]]] = {"train": [], "val": [], "test": []}
     unnamed: list[tuple[Path, dict[str, Path]]] = []
     for parent, rd in groups:
@@ -248,9 +228,8 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
             (p, rd, s) for s in ("train", "val", "test") for p, rd in official[s]
         ]
     else:
-        # keep every official group under its own name; unnamed groups join the
-        # train pool. If any split ends up empty, everything is pooled and
-        # re-split below (seeded), so no samples are ever silently dropped.
+
+
         notes.append(
             "Official splits mapped by folder name (train/val/test); final split assignment "
             "validated and derived below."
@@ -259,7 +238,7 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
                         for p, rd in official[s]]
         group_splits += [(p, rd, "train") for p, rd in unnamed]
 
-    # match stems inside each group
+
     raw: dict[str, list[tuple[str, Path, Path, Path]]] = {"train": [], "val": [], "test": []}
     for parent, rd, split in group_splits:
         stems_a = _stems_of(rd["A"])
@@ -286,15 +265,14 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
         sys.exit("ERROR: stem matching produced 0 samples. Check the printed folder "
                  "roles and filenames, then adjust `OVERRIDES` / matching rules.")
 
-    # duplicates guard (same stem used twice within a split)
+
     for split, items in raw.items():
         c = Counter(s for s, *_ in items)
         dups = [k for k, v in c.items() if v > 1]
         if dups:
             sys.exit(f"ERROR: duplicate stems in '{split}': {dups[:5]} ...")
 
-    # Split logic: if official train and test exist, preserve official test and carve
-    # validation strictly out of train to prevent test-set leakage.
+
     respect_official = getattr(config, "RESPECT_OFFICIAL_SPLITS", True)
 
     if respect_official:
@@ -365,7 +343,7 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
                          f"val={len(cut['val'])}, test={len(cut['test'])} "
                          f"(seed={config.SEED}).")
     else:
-        # Legacy pooling behavior (RESPECT_OFFICIAL_SPLITS = False)
+
         if not complete_official or not all(raw[s] for s in ("train", "val", "test")):
             counts = {s: len(raw[s]) for s in ("train", "val", "test")}
             notes.append(
@@ -396,7 +374,7 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
         for s, a, b, m in sorted(raw[split], key=lambda t: t[0]):
             samples.append(Sample(stem=s, a_path=a, b_path=b, mask_path=m, split=split))
 
-    # leakage check between splits
+
     sets = {sp: {x.stem for x in samples if x.split == sp} for sp in ("train", "val", "test")}
     for s1 in ("train", "val", "test"):
         for s2 in ("train", "val", "test"):
@@ -408,10 +386,6 @@ def build_samples(root: Path) -> tuple[list[Sample], list[str]]:
 
     return samples, notes
 
-
-# ---------------------------------------------------------------------------
-# Verification & statistics
-# ---------------------------------------------------------------------------
 
 def load_mask(path: Path) -> np.ndarray:
     """Load a change mask as float32 in {0,1}, robust to {0,1}, {0,255}, {0,128}."""

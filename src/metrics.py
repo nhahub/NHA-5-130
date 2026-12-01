@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Pixel-level change-detection metrics.
 
 All metrics accumulate a confusion matrix over (TP, FP, FN, TN) pixel counts.
@@ -58,19 +57,19 @@ class ConfusionMeter:
         tp, fp, fn, tn = self.tp, self.fp, self.fn, self.tn
         total = max(self.total, 1)
 
-        # ---- change class (the class of interest) ----
+
         prec_chg = tp / max(tp + fp, eps)
         rec_chg = tp / max(tp + fn, eps)
         f1_chg = 2 * prec_chg * rec_chg / max(prec_chg + rec_chg, eps)
         iou_chg = tp / max(tp + fp + fn, eps)
 
-        # ---- unchanged class ----
+
         prec_unch = tn / max(tn + fn, eps)
         rec_unch = tn / max(tn + fp, eps)
         f1_unch = 2 * prec_unch * rec_unch / max(prec_unch + rec_unch, eps)
         iou_unch = tn / max(tn + fp + fn, eps)
 
-        # ---- aggregate / imbalance-robust ----
+
         acc = (tp + tn) / total
         balanced_acc = 0.5 * (rec_chg + rec_unch)
         p_o = acc
@@ -79,12 +78,12 @@ class ConfusionMeter:
         miou = 0.5 * (iou_chg + iou_unch)
 
         return {
-            # change class (headline)
+
             "precision": prec_chg, "recall": rec_chg, "f1": f1_chg, "iou": iou_chg,
-            # unchanged class
+
             "precision_unchanged": prec_unch, "recall_unchanged": rec_unch,
             "f1_unchanged": f1_unch, "iou_unchanged": iou_unch,
-            # aggregate
+
             "mean_iou": miou, "accuracy": acc, "balanced_accuracy": balanced_acc,
             "kappa": kappa,
             "changed_pixel_frac": (tp + fn) / total,

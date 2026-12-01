@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Loss functions suited to highly imbalanced change masks.
 
 `BCEDiceLoss` = BCE_WEIGHT * BCEWithLogitsLoss + DICE_WEIGHT * soft Dice.

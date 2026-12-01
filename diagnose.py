@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Diagnose the model: compare model.eval() vs model.train()
 (batch statistics) on validation tiles.
 
@@ -42,9 +41,9 @@ def main():
                         help="Path to checkpoint (default: best across runs)")
     args = parser.parse_args()
 
-    device = torch.device("cpu")  # diagnose on CPU for safety
+    device = torch.device("cpu")
 
-    # find checkpoint
+
     if args.checkpoint:
         ckpt_path = Path(args.checkpoint)
     else:
@@ -53,7 +52,7 @@ def main():
         sys.exit("ERROR: no checkpoint found. Train first or pass --checkpoint.")
     print(f"Checkpoint: {ckpt_path}")
 
-    # load data
+
     root = download_dataset()
     samples, _ = build_samples(root)
     val_s = samples_for_split(samples, "val")
@@ -62,7 +61,7 @@ def main():
     ds = EvalTileDataset(val_s, image_size=256)
     dl = DataLoader(ds, batch_size=8, shuffle=False, num_workers=0)
 
-    # load model
+
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
     cfg = ckpt.get("config", {})
     base = int(cfg.get("base-channels", cfg.get("base_channels", config.BASE_CHANNELS)))
@@ -90,7 +89,7 @@ def main():
         print(f"[{mode:5}] prob quantiles 1/25/50/75/99%: "
               + " ".join(f"{q:.3f}" for q in qs)
               + f" | IoU={m['iou']:.3f} P={m['precision']:.3f} R={m['recall']:.3f}")
-        # best threshold on these tiles (diagnostic only)
+
         best = (0.0, 0.0)
         for thr in np.arange(0.3, 0.95, 0.05):
             mm = ConfusionMeter()

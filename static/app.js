@@ -4,8 +4,8 @@
  */
 
 // State
-let currentModel = 'ensemble';
-let currentThreshold = 0.50;
+let currentModel = 'diff_cat';
+let currentThreshold = 0.75;
 let customImageA = null;
 let customImageB = null;
 let currentViewMode = 'grid';

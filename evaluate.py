@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Step 3 -- evaluate the best checkpoint on the test set.
 
 Run:  python evaluate.py [--run-dir outputs/run_YYYYmmdd_HHMMSS] [--threshold 0.5|auto]
@@ -41,6 +40,7 @@ from src.data_discovery import build_samples, download_dataset, load_mask
 from src.dataset import EvalTileDataset, samples_for_split
 from src.metrics import ConfusionMeter
 from src.model import SiameseUNet
+from src import checkpoints
 
 
 def parse_args() -> argparse.Namespace:
@@ -55,7 +55,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--tta", type=int, default=1,
                    help="1 = enable 4-fold Test-Time Augmentation (flips), 0 = disable")
     p.add_argument("--ensemble", action="store_true",
-                   help="Evaluate SOTA dual ensemble (Concat 0.45 + Diff-Cat 0.55)")
+                   help="Evaluate dual ensemble (Concat 0.45 + Diff-Cat 0.55)")
     return p.parse_args()
 
 
@@ -85,7 +85,6 @@ def newest_run_dir() -> Path:
     return best_run
 
 
-# ---------------------------------------------------------------------------
 @torch.no_grad()
 def _predict_logits(model, loader, device, tta: bool = False, ensemble_models: list | None = None):
     """One pass over tiles -> yields (logits[cpu], mask[cpu], meta batch)."""
@@ -111,7 +110,7 @@ def _predict_logits(model, loader, device, tta: bool = False, ensemble_models: l
         elif not tta:
             logits = model(a, b).float().cpu()
         else:
-            # 4-fold Test-Time Augmentation (TTA): identity, H-flip, V-flip, HV-flip
+
             p0 = torch.sigmoid(model(a, b))
             p1 = torch.flip(torch.sigmoid(model(torch.flip(a, [-1]), torch.flip(b, [-1]))), [-1])
             p2 = torch.flip(torch.sigmoid(model(torch.flip(a, [-2]), torch.flip(b, [-2]))), [-2])
@@ -150,14 +149,13 @@ def sweep_threshold_on_val(model, val_samples, device, batch_size, tta: bool = F
     return best["threshold"], rows
 
 
-# ---------------------------------------------------------------------------
 @torch.no_grad()
 def main() -> None:
     args = parse_args()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device          : {device}")
 
-    # ---- data (same discovery/split logic as training) ----
+
     root = download_dataset()
     samples, _ = build_samples(root)
     test_s = samples_for_split(samples, "test")
@@ -172,19 +170,11 @@ def main() -> None:
 
     ensemble_models = None
     if args.ensemble:
-        ck1_path = Path("outputs/run_20261011_073203/best_model.pt")
-        ck2_path = Path("outputs/run_20261012_141834/best_model.pt")
-        if not ck1_path.exists() or not ck2_path.exists():
-            sys.exit(f"ERROR: ensemble checkpoints not found: {ck1_path} or {ck2_path}")
-        ck1 = torch.load(ck1_path, map_location=device, weights_only=False)
-        m1 = SiameseUNet(in_ch=config.IN_CHANNELS, base=32, fusion="concat").to(device)
-        m1.load_state_dict(ck1["model"])
-        m1.eval()
-
-        ck2 = torch.load(ck2_path, map_location=device, weights_only=False)
-        m2 = SiameseUNet(in_ch=config.IN_CHANNELS, base=32, fusion="diff_cat").to(device)
-        m2.load_state_dict(ck2["model"])
-        m2.eval()
+        try:
+            m1 = checkpoints.load_model("concat", device)
+            m2 = checkpoints.load_model("diff_cat", device)
+        except FileNotFoundError as exc:
+            sys.exit(f"ERROR: the ensemble needs both checkpoints.\n{exc}")
 
         ensemble_models = [(m1, 0.45), (m2, 0.55)]
         model = m1
@@ -192,7 +182,7 @@ def main() -> None:
         eval_dir = config.OUTPUT_DIR / f"ensemble_eval_{time.strftime('%Y%m%d_%H%M%S')}"
         eval_dir.mkdir(parents=True, exist_ok=True)
         (eval_dir / "predictions").mkdir(exist_ok=True)
-        print("Mode            : SOTA Dual Ensemble (Concat 0.45 + Diff-Cat 0.55)")
+        print("Mode            : Dual Ensemble (Concat 0.45 + Diff-Cat 0.55)")
         print(f"Evaluation dir  : {eval_dir}")
         print(f"TTA enabled     : {bool(args.tta)}")
     else:
@@ -217,7 +207,7 @@ def main() -> None:
         print(f"Checkpoint      : {ckpt_path} (epoch {ckpt.get('epoch', '?')}, "
               f"val IoU {ckpt.get('val_iou', float('nan')):.4f})")
 
-    # ---- threshold (fixed or tuned on validation) ----
+
     sweep_rows = None
     if args.threshold.lower() == "auto":
         print(f"\nThreshold sweep on VALIDATION ({len(val_s)} images, TTA={bool(args.tta)}):")
@@ -228,7 +218,7 @@ def main() -> None:
         threshold = float(args.threshold)
     print(f"Threshold for 'change' pixel: sigmoid(logits) > {threshold}")
 
-    # ---- evaluate tile by tile; metrics exclude any reflect-padding ----
+
     meter = ConfusionMeter()
     n_tiles = 0
     t0 = time.time()
@@ -267,8 +257,8 @@ def main() -> None:
     print(f"\nConfusion (pixels): TP={m['tp']:,}  FP={m['fp']:,}  "
           f"FN={m['fn']:,}  TN={m['tn']:,}")
 
-    # ---- save metrics ----
-    ckpt_name = "SOTA_Dual_Ensemble_Concat0.45_DiffCat0.55" if args.ensemble else str(ckpt_path)
+
+    ckpt_name = "Dual_Ensemble_Concat0.45_DiffCat0.55" if args.ensemble else str(ckpt_path)
     out = {"checkpoint": ckpt_name, "threshold": threshold,
            "threshold_mode": "auto(val-F1)" if sweep_rows else "fixed",
            "threshold_sweep_val": sweep_rows,
@@ -284,7 +274,7 @@ def main() -> None:
     (eval_dir / "test_metrics.json").write_text(json.dumps(out, indent=2),
                                                 encoding="utf-8")
 
-    # ---- confusion matrix figure: counts+% and row-normalized ----
+
     cm = np.array([[m["tn"], m["fp"]], [m["fn"], m["tp"]]], dtype=float)
     cm_pct = cm / cm.sum() * 100.0
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -296,7 +286,7 @@ def main() -> None:
              "% of all pixels"),
             (axes[1], cm_row, lambda v: f"{v:.1f}%",
              "% of the TRUE class (row-normalized)")):
-        im = ax.imshow(mat, cmap="Blues", vmin=0, vmax=100)
+        ax.imshow(mat, cmap="Blues", vmin=0, vmax=100)
         for i in range(2):
             for j in range(2):
                 txt = f"{labels[i][j]}\n{cm[i, j]:,.0f}\n{fmt(mat[i, j])}"
@@ -311,7 +301,7 @@ def main() -> None:
     plt.close(fig)
     print(f"Confusion matrix: {eval_dir / 'confusion_matrix.png'}")
 
-    # ---- qualitative figures: reassemble full-size predictions ----
+
     vis_ids = list(range(min(args.num_vis, len(test_s))))
     preds: dict[int, np.ndarray] = {}
     done: set[tuple[int, int, int]] = set()

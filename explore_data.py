@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Step 1 -- inspect the dataset end to end.
 
 Run:  python explore_data.py
@@ -94,7 +93,7 @@ def main() -> None:
         for n in notes:
             print(f"    - {n}")
 
-    # visual samples from the train part
+
     train_samples = [s for s in samples if s.split == "train"] or samples
     fig_path = config.FIGURES_DIR / "data_samples.png"
     save_sample_figure(train_samples, fig_path, n=3)

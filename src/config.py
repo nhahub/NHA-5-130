@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Central configuration for the LEVIR-CD change-detection project.
 
 Every tunable knob lives here (or is overridable from the command line in
@@ -9,93 +8,69 @@ train.py / evaluate.py). Paths are relative to the project root
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, asdict, field
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Project layout
-# ---------------------------------------------------------------------------
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 FIGURES_DIR = OUTPUT_DIR / "figures"
 CHECKPOINTS_DIR = OUTPUT_DIR / "checkpoints"
 LOGS_DIR = OUTPUT_DIR / "logs"
 
-# ---------------------------------------------------------------------------
-# Dataset
-# ---------------------------------------------------------------------------
+
 KAGGLE_DATASET = "mdrifaturrahman33/levir-cd-change-detection"
 
-# Where kagglehub stores the downloaded dataset. Defaults to a cache folder
-# next to the project (so it lands on the project drive) -- can be overridden
-# with the KAGGLEHUB_CACHE environment variable.
+
 KAGGLEHUB_CACHE = Path(
     os.environ.get("KAGGLEHUB_CACHE", str(PROJECT_ROOT / ".kagglehub_cache"))
 )
 
-# ---------------------------------------------------------------------------
-# Reproducibility
-# ---------------------------------------------------------------------------
+
 SEED = 42
 
-# ---------------------------------------------------------------------------
-# Splits (used ONLY when the dataset does not ship official splits)
-# ---------------------------------------------------------------------------
+
 TRAIN_RATIO = 0.70
 VAL_RATIO = 0.15
 TEST_RATIO = 0.15
 
-# When True, use official train/test directories as-is and create val from
-# train only.  When False, pool all samples and re-split 70/15/15.
+
 RESPECT_OFFICIAL_SPLITS = True
 
-# ---------------------------------------------------------------------------
-# Images / patches
-# ---------------------------------------------------------------------------
-# Training crops (and eval tiles) are IMAGE_SIZE x IMAGE_SIZE. Images bigger
-# than this are split into a grid of tiles; smaller ones are reflect-padded.
-IMAGE_SIZE = 256          # must be a multiple of 16 (4 downsampling stages)
-MAX_MASKS_FOR_STATS = 300  # how many masks to sample for change-ratio stats
 
-# ---------------------------------------------------------------------------
-# Model
-# ---------------------------------------------------------------------------
+IMAGE_SIZE = 256
+MAX_MASKS_FOR_STATS = 300
+
+
 IN_CHANNELS = 3
-BASE_CHANNELS = 32        # U-Net width; 32 fits a 4 GB GPU comfortably
+BASE_CHANNELS = 32
 
-# ---------------------------------------------------------------------------
-# Training
-# ---------------------------------------------------------------------------
+
 BATCH_SIZE = 16
 NUM_WORKERS = 0
 EPOCHS = 60
 LEARNING_RATE = 1e-3
 WEIGHT_DECAY = 1e-4
-BCE_WEIGHT = 0.5          # weight of BCEWithLogitsLoss in the combined loss
-DICE_WEIGHT = 0.5         # weight of soft-Dice loss in the combined loss
-# Class imbalance option: BCE pos_weight = neg/pos ratio (capped).
-# Improves recall and boundary detection on rare change pixels (~4.4%).
+BCE_WEIGHT = 0.5
+DICE_WEIGHT = 0.5
+
+
 USE_AUTO_POS_WEIGHT = True
 MAX_POS_WEIGHT = 10.0
-FUSION_MODE = "diff_cat"   # "concat" (legacy), "diff", or "diff_cat" (SOTA)
-EARLY_STOP_PATIENCE = 15  # epochs without val-IoU improvement before stopping
-LR_SCHEDULER_PATIENCE = 5 # ReduceLROnPlateau patience (on val IoU)
+FUSION_MODE = "diff_cat"
+EARLY_STOP_PATIENCE = 15
+LR_SCHEDULER_PATIENCE = 5
 LR_SCHEDULER_FACTOR = 0.5
-USE_AMP = True            # mixed precision on GPU
+USE_AMP = True
 GRAD_CLIP = 1.0
 
-# ---------------------------------------------------------------------------
-# Evaluation
-# ---------------------------------------------------------------------------
-THRESHOLD = 0.5           # sigmoid(logits) > THRESHOLD  ->  change pixel
-NUM_VIS_SAMPLES = 6       # qualitative figures saved by evaluate.py
 
-# ---------------------------------------------------------------------------
-# Augmentation (synchronised across A / B / mask, so alignment is preserved)
-# ---------------------------------------------------------------------------
+THRESHOLD = 0.5
+NUM_VIS_SAMPLES = 6
+
+
 AUG_HFLIP = True
 AUG_VFLIP = True
-AUG_ROT90 = True          # random k*90 degrees (exact, keeps masks binary)
+AUG_ROT90 = True
 
 
 def ensure_dirs() -> None:
